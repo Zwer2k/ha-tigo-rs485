@@ -148,6 +148,10 @@ logger:
 
 ## Changelog
 
+### 1.1.3 (unreleased)
+
+- Temperatures below 0 °C were shown as values around 400 °C, or with an update interval as averages of up to about 200 °C. The temperature is now decoded with its sign.
+
 ### 1.1.2 (2026-11-04)
 
 - The setup opens the serial port or the connection to the converter briefly and shows an error if that fails. Before, a wrong port, host or port number was accepted without notice.

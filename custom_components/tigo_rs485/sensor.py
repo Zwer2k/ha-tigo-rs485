@@ -108,6 +108,20 @@ def _check_crc(self) -> bool:
 tappipe.frame.checkCRC = _check_crc
 
 
+def _signed_temperature(temp: float | None) -> float | None:
+    """Return the temperature with its sign.
+
+    It is a signed 12 bit value in 0.1 °C, which tappipe 0.0.5 decodes as
+    unsigned, so -0.5 °C would become 409.1 °C.
+    """
+    if temp is None:
+        return None
+    raw = round(temp * 10)
+    if raw & 0x800:
+        raw -= 0x1000
+    return raw / 10
+
+
 
 @dataclass(frozen=True, kw_only=True)
 class TigoSensorEntityDescription(SensorEntityDescription):
@@ -435,7 +449,13 @@ class TappipeReaderBase:
                 self.stats["power_reports"] += 1
                 if pkt.decoded["nodeid"] is not None:
                     _LOGGER.debug("Power report: %s", pkt.decoded)
-                    self._data_callback(pkt.decoded["nodeid"], pkt.decoded)
+                    self._data_callback(
+                        pkt.decoded["nodeid"],
+                        {
+                            **pkt.decoded,
+                            "temp": _signed_temperature(pkt.decoded["temp"]),
+                        },
+                    )
 
 
 class TappipeSerialReader(TappipeReaderBase):
