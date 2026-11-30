@@ -148,7 +148,7 @@ logger:
 
 ## Changelog
 
-### 1.1.3 (unreleased)
+### 1.1.3 (2026-11-30)
 
 - Temperatures below 0 °C were shown as values around 400 °C, or with an update interval as averages of up to about 200 °C. The temperature is now decoded with its sign.
 
