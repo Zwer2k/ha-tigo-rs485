@@ -1113,6 +1113,18 @@ def _group_identifier(entry: ConfigEntry, key: str) -> tuple[str, str]:
     return (DOMAIN, f"{entry.entry_id}_group_{key}")
 
 
+def _device_identifiers(entity: SensorEntity) -> set[tuple[str, str]]:
+    """Return the device identifiers of an entity.
+
+    DeviceInfo is a dataclass since Home Assistant 2026.11, where item access
+    is deprecated, and a TypedDict before.
+    """
+    info = entity.device_info
+    if isinstance(info, dict):
+        return info["identifiers"]
+    return info.identifiers
+
+
 @callback
 def _async_remove_stale(
     hass: HomeAssistant, entry: ConfigEntry, entities: list[SensorEntity]
@@ -1125,16 +1137,13 @@ def _async_remove_stale(
             ent_reg.async_remove(entity.entity_id)
 
     expected_devices = {
-        identifier
-        for entity in entities
-        for identifier in entity.device_info["identifiers"]
+        identifier for entity in entities for identifier in _device_identifiers(entity)
     }
     dev_reg = dr.async_get(hass)
+    # The identifiers contain the entry ID, so the devices belong to this entry only
     for device in dr.async_entries_for_config_entry(dev_reg, entry.entry_id):
         if not device.identifiers & expected_devices:
-            dev_reg.async_update_device(
-                device.id, remove_config_entry_id=entry.entry_id
-            )
+            dev_reg.async_remove_device(device.id)
 
 
 def _create_entities(coordinator: TigoCoordinator) -> list[SensorEntity]:
@@ -1241,16 +1250,17 @@ class TigoOptimizerSensor(CoordinatorEntity[TigoCoordinator], SensorEntity):
 
     def _device_info(self) -> DeviceInfo:
         """Return the device info, including the address once it is known."""
-        info = DeviceInfo(
+        extra: dict[str, str] = {}
+        node_id = self.coordinator.node_for(self._label)
+        if node_id is not None and (serial := self.coordinator.serial_number(node_id)):
+            extra["serial_number"] = serial
+        return DeviceInfo(
             identifiers={_device_identifier(self.coordinator.entry, self._label)},
             name=f"Tigo Optimizer {self._label}",
             manufacturer="Tigo",
             model="Optimizer",
+            **extra,
         )
-        node_id = self.coordinator.node_for(self._label)
-        if node_id is not None and (serial := self.coordinator.serial_number(node_id)):
-            info["serial_number"] = serial
-        return info
 
     @callback
     def _handle_coordinator_update(self) -> None:

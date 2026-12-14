@@ -183,6 +183,10 @@ The raw output of the tappipe decoder, one line per power report, is logged with
 
 ## Changelog
 
+### 1.2.2 (unreleased)
+
+- Home Assistant 2026.11 and later warned that the integration reads `DeviceInfo` items, which stops working in 2027.12 ([#4](https://github.com/Zwer2k/ha-tigo-rs485/issues/4)). The device info is now used in a way that works with all supported versions. Devices of removed labels are deleted directly.
+
 ### 1.2.1 (2026-12-14)
 
 - tappipe printed one line per power report to the Home Assistant log, about 10,000 lines per optimizer and day ([#3](https://github.com/Zwer2k/ha-tigo-rs485/issues/3)). These lines are now only logged with debug logging for `tappipe`.
