@@ -10,6 +10,7 @@ from datetime import timedelta
 from functools import partial
 from itertools import pairwise
 import struct
+import sys
 from typing import Any
 
 import serial
@@ -111,6 +112,20 @@ def _check_crc(self) -> bool:
 
 
 tappipe.frame.checkCRC = _check_crc
+
+_TAPPIPE_LOGGER = logging.getLogger("tappipe")
+
+
+def _tappipe_print(*args: Any, **kwargs: Any) -> None:
+    """Log what tappipe prints at debug level, instead of writing to stdout."""
+    if _TAPPIPE_LOGGER.isEnabledFor(logging.DEBUG):
+        _TAPPIPE_LOGGER.debug(" ".join(str(arg) for arg in args))
+
+
+# tappipe 0.0.5 prints every power report, which floods the log
+for _name, _module in list(sys.modules.items()):
+    if _name.startswith("tappipe."):
+        _module.print = _tappipe_print
 
 
 def _signed_temperature(temp: float | None) -> float | None:
