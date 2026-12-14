@@ -183,7 +183,7 @@ The raw output of the tappipe decoder, one line per power report, is logged with
 
 ## Changelog
 
-### 1.2.1 (unreleased)
+### 1.2.1 (2026-12-14)
 
 - tappipe printed one line per power report to the Home Assistant log, about 10,000 lines per optimizer and day ([#3](https://github.com/Zwer2k/ha-tigo-rs485/issues/3)). These lines are now only logged with debug logging for `tappipe`.
 
