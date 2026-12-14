@@ -181,7 +181,7 @@ logger:
 
 ## Changelog
 
-### Unreleased
+### 1.2.0 (2026-12-14)
 
 - New data source: Pharos, a replacement for the Tigo CCA, over its HTTP API. Labels, strings, energy and serial numbers are taken from Pharos.
 - The connection can be changed with **Reconfigure**: another serial port, converter or Pharos, or a switch between the bus and Pharos. Devices, entities and energy are kept. Before, the integration had to be removed and set up again.
