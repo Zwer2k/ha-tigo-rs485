@@ -13,6 +13,7 @@ from homeassistant.const import CONF_HOST, CONF_PORT
 CONF_CONNECTION_TYPE = "connection_type"
 CONF_SERIAL_PORT = "serial_port"
 from homeassistant.core import callback
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
     SelectOptionDict,
     SelectSelector,
@@ -20,14 +21,22 @@ from homeassistant.helpers.selector import (
     SelectSelectorMode,
 )
 from .const import (
+    CONF_BUS_LABELS,
+    CONF_BUS_STRINGS,
     CONF_LABELS,
+    CONF_SCAN_INTERVAL,
     CONF_STRINGS,
     CONF_UPDATE_INTERVAL,
+    CONNECTION_PHAROS,
+    CONNECTION_SERIAL,
+    DEFAULT_SCAN_INTERVAL,
     DEFAULT_UPDATE_INTERVAL,
     DOMAIN,
+    SCAN_INTERVALS,
     UPDATE_INTERVALS,
     guess_string,
 )
+from .pharos import DEFAULT_PORT as PHAROS_PORT, PharosError, async_fetch_plant
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -62,11 +71,19 @@ def _list_serial_ports() -> list[SelectOptionDict]:
         ports = [{"value": DEFAULT_SERIAL_PORT, "label": DEFAULT_SERIAL_PORT}]
     return ports
 
-async def _async_test_connection(hass, user_input: dict[str, Any]) -> None:
+async def _async_test_connection(
+    hass, connection_type: str, user_input: dict[str, Any]
+) -> None:
     """Open the TCP connection or serial port briefly, raise OSError if it fails.
 
-    No data is awaited, as the optimizers do not report at night.
+    No data is awaited, as the optimizers do not report at night. Pharos
+    is asked for its optimizers and raises PharosError.
     """
+    if connection_type == CONNECTION_PHAROS:
+        await async_fetch_plant(
+            async_get_clientsession(hass), user_input[CONF_HOST], user_input[CONF_PORT]
+        )
+        return
     if CONF_HOST in user_input:
         _, writer = await asyncio.wait_for(
             asyncio.open_connection(user_input[CONF_HOST], user_input[CONF_PORT]),
@@ -100,72 +117,159 @@ class TigoRS485ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
 
     async def async_step_user(self, user_input=None):
-        errors = {}
+        """Choose the connection type of a new entry."""
         if user_input is not None:
-            # Merke Auswahl und gehe zum nächsten Schritt
             self.connection_type = user_input[CONF_CONNECTION_TYPE]
             return await self.async_step_connection()
+        return self.async_show_form(
+            step_id="user", data_schema=_connection_type_schema("serial")
+        )
 
-        data_schema = vol.Schema({
-            vol.Required(CONF_CONNECTION_TYPE, default="serial"): SelectSelector(
+    async def async_step_reconfigure(self, user_input=None):
+        """Change the connection of an entry, its entities and energy stay."""
+        entry = self._get_reconfigure_entry()
+        if user_input is not None:
+            self.connection_type = user_input[CONF_CONNECTION_TYPE]
+            return await self.async_step_connection()
+        return self.async_show_form(
+            step_id="reconfigure",
+            data_schema=_connection_type_schema(
+                entry.data.get(CONF_CONNECTION_TYPE, "serial")
+            ),
+        )
+
+    async def async_step_connection(self, user_input=None):
+        """Enter port or host, then create or change the entry."""
+        errors = {}
+        connection_type = self.connection_type
+        reconfigure = self.source == config_entries.SOURCE_RECONFIGURE
+        entry = self._get_reconfigure_entry() if reconfigure else None
+        if user_input is not None:
+            unique, title, data = _entry_data(connection_type, user_input)
+            # Checked first, the configured port may be in use by this entry
+            if reconfigure:
+                for other in self._async_current_entries(include_ignore=False):
+                    if other.unique_id == unique and other.entry_id != entry.entry_id:
+                        return self.async_abort(reason="already_configured")
+            else:
+                await self.async_set_unique_id(unique)
+                self._abort_if_unique_id_configured()
+            try:
+                # The running entry may hold the port or the only connection
+                if not reconfigure or data != dict(entry.data):
+                    await _async_test_connection(
+                        self.hass, connection_type, user_input
+                    )
+            except (OSError, PharosError) as err:
+                _LOGGER.debug("Cannot connect to %s: %s", title, err)
+                errors["base"] = "cannot_connect"
+            else:
+                if not reconfigure:
+                    return self.async_create_entry(title=title, data=data)
+                # The update listener reloads the entry
+                self.hass.config_entries.async_update_entry(
+                    entry,
+                    unique_id=unique,
+                    title=title,
+                    data=data,
+                    options=_switch_options(
+                        dict(entry.options),
+                        entry.data.get(CONF_CONNECTION_TYPE, "serial"),
+                        connection_type,
+                    ),
+                )
+                return self.async_abort(reason="reconfigure_successful")
+
+        current = dict(entry.data) if reconfigure else {}
+        if current.get(CONF_CONNECTION_TYPE, "serial") != connection_type:
+            current = {}
+        if user_input is not None:
+            current = user_input
+        if connection_type in ("tcp", CONNECTION_PHAROS):
+            default_port = PHAROS_PORT if connection_type == CONNECTION_PHAROS else 502
+            data_schema = vol.Schema(
+                {
+                    vol.Required(
+                        CONF_HOST, default=current.get(CONF_HOST, vol.UNDEFINED)
+                    ): str,
+                    vol.Required(
+                        CONF_PORT, default=current.get(CONF_PORT, default_port)
+                    ): vol.All(vol.Coerce(int), vol.Range(min=1, max=65535)),
+                }
+            )
+        else:
+            ports = await self.hass.async_add_executor_job(_list_serial_ports)
+            data_schema = vol.Schema(
+                {
+                    vol.Required(
+                        CONF_SERIAL_PORT,
+                        default=current.get(CONF_SERIAL_PORT, ports[0]["value"]),
+                    ): SelectSelector(
+                        SelectSelectorConfig(
+                            options=ports,
+                            custom_value=True,
+                            mode=SelectSelectorMode.DROPDOWN,
+                        )
+                    ),
+                }
+            )
+        return self.async_show_form(
+            step_id="connection", data_schema=data_schema, errors=errors
+        )
+
+
+def _connection_type_schema(default: str) -> vol.Schema:
+    """Return the form to choose the connection type."""
+    return vol.Schema(
+        {
+            vol.Required(CONF_CONNECTION_TYPE, default=default): SelectSelector(
                 SelectSelectorConfig(
-                    options=["serial", "tcp"],
+                    options=["serial", "tcp", CONNECTION_PHAROS],
                     translation_key=CONF_CONNECTION_TYPE,
                     mode=SelectSelectorMode.LIST,
                 )
             ),
-        })
-        return self.async_show_form(step_id="user", data_schema=data_schema, errors=errors)
+        }
+    )
 
-    async def async_step_connection(self, user_input=None):
-        errors = {}
-        connection_type = getattr(self, "connection_type", None)
-        if user_input is not None:
-            if connection_type == "tcp":
-                unique = f"tigo_tcp_{user_input[CONF_HOST]}_{user_input[CONF_PORT]}"
-                title = f"Tigo RS485 TCP {user_input[CONF_HOST]}"
-                data = {
-                    CONF_CONNECTION_TYPE: connection_type,
-                    CONF_HOST: user_input[CONF_HOST],
-                    CONF_PORT: user_input[CONF_PORT],
-                }
-            else:
-                unique = f"tigo_serial_{user_input[CONF_SERIAL_PORT]}"
-                title = f"Tigo RS485 Serial {user_input[CONF_SERIAL_PORT]}"
-                data = {
-                    CONF_CONNECTION_TYPE: connection_type,
-                    CONF_SERIAL_PORT: user_input[CONF_SERIAL_PORT],
-                }
-            # Checked first, the configured port may be in use by this entry
-            await self.async_set_unique_id(unique)
-            self._abort_if_unique_id_configured()
-            try:
-                await _async_test_connection(self.hass, user_input)
-            except OSError as err:
-                _LOGGER.debug("Cannot connect to %s: %s", title, err)
-                errors["base"] = "cannot_connect"
-            else:
-                return self.async_create_entry(title=title, data=data)
 
-        if connection_type == "tcp":
-            data_schema = vol.Schema({
-                vol.Required(CONF_HOST): str,
-                vol.Required(CONF_PORT, default=502): vol.All(
-                    vol.Coerce(int), vol.Range(min=1, max=65535)
-                ),
-            })
-        else:
-            ports = await self.hass.async_add_executor_job(_list_serial_ports)
-            data_schema = vol.Schema({
-                vol.Required(CONF_SERIAL_PORT, default=ports[0]["value"]): SelectSelector(
-                    SelectSelectorConfig(
-                        options=ports,
-                        custom_value=True,
-                        mode=SelectSelectorMode.DROPDOWN,
-                    )
-                ),
-            })
-        return self.async_show_form(step_id="connection", data_schema=data_schema, errors=errors)
+def _entry_data(
+    connection_type: str, user_input: dict[str, Any]
+) -> tuple[str, str, dict[str, Any]]:
+    """Return unique ID, title and data of an entry."""
+    if connection_type == CONNECTION_SERIAL:
+        port = user_input[CONF_SERIAL_PORT]
+        return (
+            f"tigo_serial_{port}",
+            f"Tigo RS485 Serial {port}",
+            {CONF_CONNECTION_TYPE: connection_type, CONF_SERIAL_PORT: port},
+        )
+    host, port = user_input[CONF_HOST], user_input[CONF_PORT]
+    data = {CONF_CONNECTION_TYPE: connection_type, CONF_HOST: host, CONF_PORT: port}
+    if connection_type == CONNECTION_PHAROS:
+        return f"tigo_pharos_{host}_{port}", f"Tigo Pharos {host}", data
+    return f"tigo_tcp_{host}_{port}", f"Tigo RS485 TCP {host}", data
+
+
+def _switch_options(options: dict[str, Any], old: str, new: str) -> dict[str, Any]:
+    """Return the options after a change of the connection type.
+
+    The labels of the bus are keyed by serial number or node ID, those of
+    Pharos by label. Those of the bus are kept while Pharos is used, so they
+    are back when switching back.
+    """
+    if (old == CONNECTION_PHAROS) == (new == CONNECTION_PHAROS):
+        return options
+    if new == CONNECTION_PHAROS:
+        options[CONF_BUS_LABELS] = options.get(CONF_LABELS, {})
+        options[CONF_BUS_STRINGS] = options.get(CONF_STRINGS)
+        return options
+    if CONF_BUS_LABELS in options:
+        options[CONF_LABELS] = options.pop(CONF_BUS_LABELS)
+        options[CONF_STRINGS] = options.pop(CONF_BUS_STRINGS, None)
+        if options[CONF_STRINGS] is None:
+            del options[CONF_STRINGS]
+    return options
 
 
 class TigoRS485OptionsFlow(config_entries.OptionsFlow):
@@ -177,6 +281,8 @@ class TigoRS485OptionsFlow(config_entries.OptionsFlow):
 
     async def async_step_init(self, user_input=None):
         """Show the update interval and one label field per known optimizer."""
+        if self.config_entry.data.get(CONF_CONNECTION_TYPE) == CONNECTION_PHAROS:
+            return await self.async_step_pharos()
         old_labels: dict[str, str] = self.config_entry.options.get(CONF_LABELS, {})
         update_interval: int = self.config_entry.options.get(
             CONF_UPDATE_INTERVAL, DEFAULT_UPDATE_INTERVAL
@@ -265,6 +371,33 @@ class TigoRS485OptionsFlow(config_entries.OptionsFlow):
             errors=errors,
             description_placeholders={"optimizers": "\n".join(lines)},
         )
+
+    async def async_step_pharos(self, user_input=None):
+        """Show the request interval, labels and strings come from Pharos."""
+        if user_input is not None:
+            return self.async_create_entry(
+                data={
+                    **self.config_entry.options,
+                    CONF_SCAN_INTERVAL: int(user_input[CONF_SCAN_INTERVAL]),
+                }
+            )
+        scan_interval: int = self.config_entry.options.get(
+            CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL
+        )
+        schema = vol.Schema(
+            {
+                vol.Required(
+                    CONF_SCAN_INTERVAL, default=str(scan_interval)
+                ): SelectSelector(
+                    SelectSelectorConfig(
+                        options=[str(seconds) for seconds in SCAN_INTERVALS],
+                        translation_key=CONF_SCAN_INTERVAL,
+                        mode=SelectSelectorMode.DROPDOWN,
+                    )
+                ),
+            }
+        )
+        return self.async_show_form(step_id="pharos", data_schema=schema)
 
     async def async_step_strings(self, user_input=None):
         """Assign each labeled optimizer to a string."""

@@ -8,7 +8,7 @@ from homeassistant.const import CONF_HOST
 from homeassistant.core import HomeAssistant
 
 from .const import DOMAIN
-from .sensor import TigoCoordinator
+from .sensor import PharosCoordinator, TigoCoordinator
 
 TO_REDACT = {CONF_HOST}
 
@@ -39,7 +39,9 @@ async def async_get_config_entry_diagnostics(
 
     now = hass.loop.time()
     diagnostics["connected"] = coordinator.connected
-    diagnostics["stats"] = dict(coordinator.reader.stats) if coordinator.reader else {}
+    diagnostics["stats"] = dict(coordinator.stats)
+    if isinstance(coordinator, PharosCoordinator):
+        diagnostics["pharos_version"] = coordinator.pharos_version
     diagnostics["optimizers"] = [
         {
             "node_id": node_id,
@@ -56,7 +58,7 @@ async def async_get_config_entry_diagnostics(
             "data": _report(coordinator.optimizer_data.get(node_id)),
         }
         for node_id in sorted(
-            set(coordinator.optimizer_data) | set(coordinator.addresses)
+            set(coordinator.optimizer_data) | set(coordinator.addresses), key=str
         )
     ]
     diagnostics["energy_wh"] = {

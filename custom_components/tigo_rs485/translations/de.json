@@ -3,14 +3,21 @@
     "step": {
       "user": {
         "title": "Tigo RS485 verbinden",
-        "description": "Wähle, wie Home Assistant mit dem RS485-Bus zwischen Tigo CCA und Gateway (TAP) verbunden ist. Auf dem Bus läuft das Tigo-eigene Gateway-Protokoll, kein Modbus.",
+        "description": "Wähle, woher die Daten kommen: vom RS485-Bus zwischen Tigo CCA und Gateway (TAP) oder von Pharos, das den CCA ersetzt. Auf dem Bus läuft das Tigo-eigene Gateway-Protokoll, kein Modbus.",
+        "data": {
+          "connection_type": "Verbindungsart"
+        }
+      },
+      "reconfigure": {
+        "title": "Verbindung ändern",
+        "description": "Wähle die Verbindungsart. Geräte, Entitäten, Labels und Energie bleiben erhalten. Beim Wechsel vom Bus zu Pharos behalten die Strings ihre Namen, und die Energie zählt vom bisherigen Stand aus weiter.",
         "data": {
           "connection_type": "Verbindungsart"
         }
       },
       "connection": {
         "title": "Verbindungsdaten",
-        "description": "Ein Netzwerk-Wandler muss die RS485-Daten unverändert durchreichen (transparenter Modus, kein Modbus-Gateway-Modus). Einstellungen: 38400 Baud, 8 Datenbits, keine Parität, 1 Stoppbit.",
+        "description": "Ein Netzwerk-Wandler muss die RS485-Daten unverändert durchreichen (transparenter Modus, kein Modbus-Gateway-Modus). Einstellungen: 38400 Baud, 8 Datenbits, keine Parität, 1 Stoppbit. Für Pharos gib den Host und den Port der Weboberfläche ein (8787, wenn nicht geändert).",
         "data": {
           "serial_port": "Serieller Port",
           "host": "Host",
@@ -22,7 +29,8 @@
       "cannot_connect": "Verbindung fehlgeschlagen. Bitte prüfe die Einstellungen."
     },
     "abort": {
-      "already_configured": "Diese serielle Schnittstelle bzw. dieser Wandler ist bereits eingerichtet."
+      "already_configured": "Diese serielle Schnittstelle, dieser Wandler bzw. dieses Pharos ist bereits eingerichtet.",
+      "reconfigure_successful": "Die Verbindung wurde geändert."
     }
   },
   "options": {
@@ -35,6 +43,16 @@
         },
         "data_description": {
           "update_interval": "Die Optimierer melden sich alle paar Sekunden. Bei einem längeren Intervall werden die Werte über diese Zeit gemittelt und nur einmal geschrieben. Das reduziert die Schreibvorgänge in die Datenbank."
+        }
+      },
+      "pharos": {
+        "title": "Optionen",
+        "description": "Labels, Strings und Energie kommen von Pharos, hier ist deshalb nichts zuzuordnen.",
+        "data": {
+          "scan_interval": "Abfrageintervall"
+        },
+        "data_description": {
+          "scan_interval": "Wie oft Home Assistant die Werte bei Pharos abfragt. Die Optimierer melden sich bei Pharos einmal pro Minute."
         }
       },
       "strings": {
@@ -53,7 +71,17 @@
     "connection_type": {
       "options": {
         "serial": "Seriell (USB-RS485-Adapter)",
-        "tcp": "Netzwerk (RS485-zu-TCP-Wandler)"
+        "tcp": "Netzwerk (RS485-zu-TCP-Wandler)",
+        "pharos": "Pharos (HTTP-API)"
+      }
+    },
+    "scan_interval": {
+      "options": {
+        "10": "10 Sekunden",
+        "30": "30 Sekunden",
+        "60": "1 Minute",
+        "120": "2 Minuten",
+        "300": "5 Minuten"
       }
     },
     "update_interval": {

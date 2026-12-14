@@ -3,14 +3,21 @@
     "step": {
       "user": {
         "title": "Connect Tigo RS485",
-        "description": "Choose how Home Assistant is connected to the RS485 bus between the Tigo CCA and the gateway (TAP). The bus uses Tigo's own gateway protocol, not Modbus.",
+        "description": "Choose where the data comes from: from the RS485 bus between the Tigo CCA and the gateway (TAP), or from Pharos, which replaces the CCA. The bus uses Tigo's own gateway protocol, not Modbus.",
+        "data": {
+          "connection_type": "Connection type"
+        }
+      },
+      "reconfigure": {
+        "title": "Change connection",
+        "description": "Choose the connection type. The devices, entities, labels and energy are kept. When switching from the bus to Pharos, the strings keep their names and the energy continues from its current value.",
         "data": {
           "connection_type": "Connection type"
         }
       },
       "connection": {
         "title": "Connection details",
-        "description": "For a network converter, it must forward the raw RS485 data unchanged (transparent mode, not Modbus gateway mode). Settings: 38400 baud, 8 data bits, no parity, 1 stop bit.",
+        "description": "For a network converter, it must forward the raw RS485 data unchanged (transparent mode, not Modbus gateway mode). Settings: 38400 baud, 8 data bits, no parity, 1 stop bit. For Pharos, enter the host and the port of its web interface (8787 unless changed).",
         "data": {
           "serial_port": "Serial port",
           "host": "Host",
@@ -22,7 +29,8 @@
       "cannot_connect": "Failed to connect. Check your settings."
     },
     "abort": {
-      "already_configured": "This serial port or converter is already configured."
+      "already_configured": "This serial port, converter or Pharos is already configured.",
+      "reconfigure_successful": "The connection was changed."
     }
   },
   "options": {
@@ -35,6 +43,16 @@
         },
         "data_description": {
           "update_interval": "The optimizers report every few seconds. With a longer interval, the values are averaged over that time and written once, which reduces the writes to the database."
+        }
+      },
+      "pharos": {
+        "title": "Options",
+        "description": "Labels, strings and energy are taken from Pharos, so there is nothing to assign here.",
+        "data": {
+          "scan_interval": "Request interval"
+        },
+        "data_description": {
+          "scan_interval": "How often Home Assistant asks Pharos for the values. The optimizers report to Pharos once a minute."
         }
       },
       "strings": {
@@ -53,7 +71,17 @@
     "connection_type": {
       "options": {
         "serial": "Serial (USB-RS485 adapter)",
-        "tcp": "Network (RS485-to-TCP converter)"
+        "tcp": "Network (RS485-to-TCP converter)",
+        "pharos": "Pharos (HTTP API)"
+      }
+    },
+    "scan_interval": {
+      "options": {
+        "10": "10 seconds",
+        "30": "30 seconds",
+        "60": "1 minute",
+        "120": "2 minutes",
+        "300": "5 minutes"
       }
     },
     "update_interval": {

@@ -33,6 +33,7 @@ from homeassistant.const import (
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr, entity_registry as er
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import StateType
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
@@ -49,12 +50,16 @@ from homeassistant.util import dt as dt_util, slugify
 from .barcode import barcode
 from .const import (
     CONF_LABELS,
+    CONF_SCAN_INTERVAL,
     CONF_STRINGS,
     CONF_UPDATE_INTERVAL,
+    CONNECTION_PHAROS,
+    DEFAULT_SCAN_INTERVAL,
     DEFAULT_UPDATE_INTERVAL,
     DOMAIN,
     guess_string,
 )
+from .pharos import PharosError, PharosPlant, async_fetch_plant
 
 CONF_CONNECTION_TYPE = "connection_type"
 CONF_SERIAL_PORT = "serial_port"
@@ -596,6 +601,11 @@ class TigoCoordinator(DataUpdateCoordinator):
         # Not used, push-based
         return self.optimizer_data
 
+    @property
+    def stats(self) -> Counter[str]:
+        """Return the counters shown in the diagnostics."""
+        return self.reader.stats if self.reader else Counter()
+
     def serial_number(self, node_id: int) -> str | None:
         """Return the barcode printed on the optimizer, if known."""
         if (address := self.addresses.get(node_id)) is None:
@@ -791,8 +801,8 @@ class TigoCoordinator(DataUpdateCoordinator):
             },
         }
 
-    async def async_start(self) -> None:
-        """Load the known addresses and start reading from the bus."""
+    async def _async_load_store(self) -> dict[str, Any]:
+        """Load the known addresses and the energy, return what is stored."""
         if stored := await self._store.async_load():
             for key, text in stored.get("addresses", {}).items():
                 if text.startswith(ADDRESS_PREFIX_TEXT):
@@ -814,6 +824,11 @@ class TigoCoordinator(DataUpdateCoordinator):
                     for key, value in energy.get("today", {}).items()
                     if key in keys
                 }
+        return stored or {}
+
+    async def async_start(self) -> None:
+        """Load the known addresses and start reading from the bus."""
+        await self._async_load_store()
         typ = self.entry.data.get(CONF_CONNECTION_TYPE, "serial")
         if typ == "tcp":
             self.reader = TappipeTCPReader(
@@ -853,6 +868,205 @@ class TigoCoordinator(DataUpdateCoordinator):
         if self.reader:
             await self.reader.stop()
         await self._store.async_save(self._data_to_store())
+
+
+_NO_COUNTER = "-"  # No counter ID read from Pharos yet
+
+
+class PharosCoordinator(TigoCoordinator):
+    """Poll Pharos, which reads the optimizers in place of the CCA.
+
+    Labels, strings and energy are taken from Pharos. The labels are used
+    as node IDs and saved in the options, so the entities are also created
+    while Pharos cannot be reached.
+    """
+
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
+        """Initialize the coordinator."""
+        super().__init__(hass, entry)
+        self.update_interval = timedelta(
+            seconds=entry.options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)
+        )
+        self.pharos_version: str | None = None
+        self._stats: Counter[str] = Counter()
+        self._known_labels = set(self.labels.values())
+        self._serial_numbers: dict[str, str] = {}
+        self._warned = False  # Log only once until Pharos answers again
+        # Energy counter of Pharos the offsets belong to, missing until the
+        # first answer, so the energy shown so far is continued
+        self._counter_id: str | None = _NO_COUNTER
+        # Wh added to the energy of Pharos, by "today"/"total" and energy key
+        self._offsets: dict[str, dict[str, float]] = {"today": {}, "total": {}}
+
+    @property
+    def name_of_host(self) -> str:
+        """Return host and port of Pharos."""
+        return f"{self.entry.data[CONF_HOST]}:{self.entry.data[CONF_PORT]}"
+
+    @property
+    def stats(self) -> Counter[str]:
+        """Return the counters shown in the diagnostics."""
+        return self._stats
+
+    def serial_number(self, node_id: str) -> str | None:
+        """Return the serial number Pharos knows for the optimizer."""
+        return self._serial_numbers.get(node_id)
+
+    def label_for(self, node_id: str) -> str | None:
+        """Return the label of an optimizer, which is its node ID."""
+        return node_id if node_id in self._known_labels else None
+
+    async def _async_update_data(self) -> dict[Any, dict[str, Any]]:
+        """Fetch the current values from Pharos."""
+        try:
+            plant = await async_fetch_plant(
+                async_get_clientsession(self.hass),
+                self.entry.data[CONF_HOST],
+                self.entry.data[CONF_PORT],
+            )
+        except PharosError as err:
+            self._stats["failed_requests"] += 1
+            if not self._warned:
+                _LOGGER.warning("Cannot read from Pharos: %s", err)
+                self._warned = True
+            self.connected = False
+            return self.optimizer_data
+        self._stats["requests"] += 1
+        if not self.connected:
+            _LOGGER.info("Connected to Pharos at %s", self.name_of_host)
+        self.connected = True
+        self._warned = False
+        self.pharos_version = plant.version
+        if not self._update_inventory(plant):
+            self._apply(plant)
+        return self.optimizer_data
+
+    def _strings(self, plant: PharosPlant) -> dict[str, str]:
+        """Return the string of each optimizer.
+
+        A string of Pharos keeps the name its optimizers already have, also
+        when they were assigned while the bus was read, so the entities and
+        statistics of the string stay the same.
+        """
+        groups: dict[tuple[int, int], set[str | None]] = {}
+        for module in plant.modules:
+            if module.group is not None and module.label in self._known_labels:
+                groups.setdefault(module.group, set()).add(
+                    self.string_for(module.label)
+                )
+        strings = {}
+        for module in plant.modules:
+            names = groups.get(module.group, set()) if module.group else set()
+            if len(names) == 1 and None not in names:
+                string = next(iter(names))
+            elif module.group is not None:
+                string = module.string
+            else:
+                string = self.string_for(module.label)
+            if string is not None:
+                strings[module.label] = string
+        return strings
+
+    @callback
+    def _update_inventory(self, plant: PharosPlant) -> bool:
+        """Save changed labels and strings, return if the entry is reloaded."""
+        labels = {module.label: module.label for module in plant.modules}
+        # Without any module Pharos has most likely not loaded its inventory
+        if not labels:
+            return False
+        strings = self._strings(plant)
+        if labels == self.labels and strings == self.strings:
+            return False
+        _LOGGER.debug("Optimizers of Pharos changed: %s", sorted(labels))
+        self.hass.config_entries.async_update_entry(
+            self.entry,
+            options={
+                **self.entry.options,
+                CONF_LABELS: labels,
+                CONF_STRINGS: strings,
+            },
+        )
+        return True
+
+    @callback
+    def _apply(self, plant: PharosPlant) -> None:
+        """Take over the values and the energy of all optimizers."""
+        now = self.hass.loop.time()
+        for module in plant.modules:
+            if module.serial_number:
+                self._serial_numbers[module.label] = module.serial_number
+            if module.reporting:
+                self.last_report[module.label] = now
+                self._set_node_data(module.label, module.data)
+            else:
+                self.optimizer_data.setdefault(module.label, {})
+                self.idle_nodes.add(module.label)
+
+        if self._energy_date != _today():
+            self._reset_energy_today()
+        if plant.energy_counter_id != self._counter_id:
+            # New energy database in Pharos, or energy counted before
+            self._counter_id = plant.energy_counter_id
+            self._offsets = {"today": {}, "total": {}}
+        for energy, offsets, attribute, installation in (
+            (self.energy_today, self._offsets["today"], "energy_today", plant.energy_today),
+            (self.energy_total, self._offsets["total"], "energy_total", plant.energy_total),
+        ):
+            # Unknown values are left out, so the last ones are kept
+            values: dict[str, float] = {}
+            for module in plant.modules:
+                if (value := getattr(module, attribute)) is None:
+                    continue
+                values[panel_key(module.label)] = value
+                if (string := self.string_for(module.label)) is not None:
+                    key = string_key(string)
+                    values[key] = values.get(key, 0) + value
+            if installation is not None:
+                values[INSTALLATION] = installation
+            for key, value in values.items():
+                # Pharos counts from its own start, so the energy shown so
+                # far is continued instead of jumping back
+                if key not in offsets:
+                    offsets[key] = max(0.0, energy.get(key, 0) - value)
+                value += offsets[key]
+                if energy.get(key) != value:
+                    energy[key] = value
+                    self._store.async_delay_save(
+                        self._data_to_store, ENERGY_SAVE_DELAY
+                    )
+
+    @callback
+    def _reset_energy_today(self, _now: Any = None) -> None:
+        """Start the new day without the offsets of the previous one."""
+        self._offsets["today"] = {}
+        super()._reset_energy_today(_now)
+
+    @callback
+    def _data_to_store(self) -> dict[str, Any]:
+        return {
+            **super()._data_to_store(),
+            "pharos": {
+                "counter_id": self._counter_id,
+                "date": self._energy_date,
+                "offsets": self._offsets,
+            },
+        }
+
+    async def async_start(self) -> None:
+        """Load the energy last read from Pharos."""
+        stored = (await self._async_load_store()).get("pharos", {})
+        if "counter_id" in stored:
+            self._counter_id = stored["counter_id"]
+            self._offsets["total"] = dict(stored.get("offsets", {}).get("total", {}))
+            if stored.get("date") == self._energy_date:
+                self._offsets["today"] = dict(
+                    stored.get("offsets", {}).get("today", {})
+                )
+        self.entry.async_on_unload(
+            async_track_time_change(
+                self.hass, self._reset_energy_today, hour=0, minute=0, second=0
+            )
+        )
 
 
 def _unique_id(entry: ConfigEntry, label: str, key: str) -> str:
@@ -955,7 +1169,8 @@ async def async_setup_entry(
     hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
     """Set up Tigo RS485 sensors from a config entry."""
-    coordinator = TigoCoordinator(hass, entry)
+    pharos = entry.data.get(CONF_CONNECTION_TYPE) == CONNECTION_PHAROS
+    coordinator = (PharosCoordinator if pharos else TigoCoordinator)(hass, entry)
     # Created for all labels right away, so the energy is shown also before
     # the optimizers report, e.g. after a restart at night
     entities = _create_entities(coordinator)
@@ -981,6 +1196,11 @@ async def async_setup_entry(
 
     entry.async_on_unload(coordinator.async_add_listener(_log_unlabeled_optimizers))
     entry.async_on_unload(coordinator.async_stop)
+    if pharos:
+        # Not awaited, so a Pharos that does not answer does not delay the start
+        entry.async_create_background_task(
+            hass, coordinator.async_refresh(), f"{DOMAIN} first request"
+        )
 
 
 class TigoOptimizerSensor(CoordinatorEntity[TigoCoordinator], SensorEntity):

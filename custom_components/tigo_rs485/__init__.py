@@ -11,13 +11,14 @@ _LOGGER = logging.getLogger(__name__)
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up Tigo RS485 from a config entry."""
     hass.data.setdefault(DOMAIN, {})
-    await hass.config_entries.async_forward_entry_setups(entry, ["sensor"])
+    # Registered first, the labels may change while the platform is set up
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
+    await hass.config_entries.async_forward_entry_setups(entry, ["sensor"])
     return True
 
 
 async def _async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Reload the entry when the optimizer labels change."""
+    """Reload the entry when the options or optimizer labels change."""
     await hass.config_entries.async_reload(entry.entry_id)
 
 

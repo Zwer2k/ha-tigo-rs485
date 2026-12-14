@@ -8,6 +8,8 @@ This integration reads the data of your Tigo TS4 optimizers locally, straight fr
 
 The integration only listens. It never sends anything on the bus, so the CCA keeps working as before.
 
+If you run [Pharos](https://github.com/project-pharos/pharos) in place of the CCA, the integration can also read the optimizers from Pharos over the network, see [Pharos](#pharos).
+
 ## Installation via HACS
 
 1. In Home Assistant, go to HACS → Integrations.
@@ -77,11 +79,42 @@ The power reports only contain the node ID, not the serial number. The serial nu
 
 The integration stores the serial numbers, so they are available right away after restarting Home Assistant. You can already assign labels by node ID before the serial number is known. They are kept when the serial number appears.
 
+### Changing the connection
+
+To use another serial port, another converter or another Pharos, or to switch between the bus and Pharos, go to **Settings** → **Devices & services** → **Tigo RS485** → ⋮ → **Reconfigure**. The devices, entities, labels, strings and energy are kept, so the history continues. The new connection is checked before it is saved.
+
 ### Update interval
 
 The optimizers report every few seconds, which leads to many state writes. In the options, you can choose an update interval of up to 10 minutes. The values are then averaged over that time and written once. The average is weighted by time, the same way the energy is calculated, so a lost report does not distort it and the average power matches the energy of the interval. Gaps of more than 2 minutes are left out. The default is to write every report as it arrives.
 
 When an optimizer stops reporting for 2 minutes, for example after sunset, its voltage, current and power sensors change to `0` and the other sensors to unknown.
+
+## Pharos
+
+[Pharos](https://github.com/project-pharos/pharos) replaces the Tigo CCA and drives the gateway itself. The integration can read the optimizers from its HTTP API instead of the RS485 bus. No adapter is needed.
+
+1. Go to **Settings** → **Devices & services** → **Add integration** and search for "Tigo RS485".
+2. Select **Pharos (HTTP API)** and enter the host and port of Pharos (`8787` unless changed). The setup checks that Pharos answers.
+
+The integration then takes everything from Pharos:
+
+- **Labels and strings:** every module of the Pharos inventory gets a device, there is nothing to assign. When a module is added or removed in Pharos, the entities follow within one request. A string is named after its labels where they share one name (for example `A` for `A1` to `A8`), otherwise after the number Pharos gives it (`1`, or `1.2` for string 2 of MPPT 1).
+- **Values:** voltage in and out, current, power, temperature and RSSI from `/api/v1/plant`. The PWM is taken from `/api/status`, because the stable API does not contain it; if that request fails, the PWM is unknown.
+- **Energy:** daily and total energy of each optimizer and of the installation are counted by Pharos and taken over. The energy of a string is the sum of its optimizers.
+- **Serial number:** the barcode of each optimizer, as far as it is entered in the Pharos inventory.
+
+To switch an existing installation from the bus to Pharos, use **Reconfigure** (see [Changing the connection](#changing-the-connection)) instead of removing it:
+
+- The labels must be the same as in the Pharos inventory, then the entities and their statistics continue.
+- A string keeps its name when all its optimizers had the same string before, for example `Süd`. Otherwise it is named as described above.
+- The energy continues from the value shown so far instead of dropping to what Pharos has counted since it started. The same happens when Pharos starts a new energy database.
+- The labels and strings of the bus are kept. When you switch back to the bus, they are used again.
+
+The options only contain the request interval (default 30 seconds). The optimizers report to Pharos once a minute, so a shorter interval does not show more.
+
+When Pharos has no current report of an optimizer, for example at night, its voltage, current and power show `0` and the other sensors unknown. While Pharos does not answer, all values except the energy are unavailable. The energy keeps its last value, also across restarts of Home Assistant.
+
+The Pharos API has no login. Keep port 8787 in your local network.
 
 ## Entities
 
@@ -147,6 +180,11 @@ logger:
 ```
 
 ## Changelog
+
+### Unreleased
+
+- New data source: Pharos, a replacement for the Tigo CCA, over its HTTP API. Labels, strings, energy and serial numbers are taken from Pharos.
+- The connection can be changed with **Reconfigure**: another serial port, converter or Pharos, or a switch between the bus and Pharos. Devices, entities and energy are kept. Before, the integration had to be removed and set up again.
 
 ### 1.1.3 (2026-11-30)
 
