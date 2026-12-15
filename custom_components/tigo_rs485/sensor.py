@@ -889,7 +889,7 @@ _NO_COUNTER = "-"  # No counter ID read from Pharos yet
 
 
 class PharosCoordinator(TigoCoordinator):
-    """Poll Pharos, which reads the optimizers in place of the CCA.
+    """Poll the optimizer values from Pharos.
 
     Labels, strings and energy are taken from Pharos. The labels are used
     as node IDs and saved in the options, so the entities are also created

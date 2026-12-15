@@ -1,4 +1,4 @@
-"""Client for the HTTP API of Pharos, a replacement for the Tigo CCA."""
+"""Client for the HTTP API of Pharos."""
 
 import asyncio
 from collections import Counter

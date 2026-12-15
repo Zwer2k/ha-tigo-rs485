@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Connect Tigo RS485",
-        "description": "Choose where the data comes from: from the RS485 bus between the Tigo CCA and the gateway (TAP), or from Pharos, which replaces the CCA. The bus uses Tigo's own gateway protocol, not Modbus.",
+        "description": "Choose where the data comes from: from the RS485 bus between the Tigo CCA and the gateway (TAP), or from Pharos. The bus uses Tigo's own gateway protocol, not Modbus.",
         "data": {
           "connection_type": "Connection type"
         }
@@ -17,7 +17,7 @@
       },
       "connection": {
         "title": "Connection details",
-        "description": "For a network converter, it must forward the raw RS485 data unchanged (transparent mode, not Modbus gateway mode). Settings: 38400 baud, 8 data bits, no parity, 1 stop bit. For Pharos, enter the host and the port of its web interface (8787 unless changed).",
+        "description": "For a network converter, it must forward the raw RS485 data unchanged (transparent mode, not Modbus gateway mode). Settings: 38400 baud, 8 data bits, no parity, 1 stop bit. For Pharos, enter its host and port (8787 unless changed).",
         "data": {
           "serial_port": "Serial port",
           "host": "Host",

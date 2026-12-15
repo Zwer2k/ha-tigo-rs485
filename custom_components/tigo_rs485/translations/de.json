@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Tigo RS485 verbinden",
-        "description": "Wähle, woher die Daten kommen: vom RS485-Bus zwischen Tigo CCA und Gateway (TAP) oder von Pharos, das den CCA ersetzt. Auf dem Bus läuft das Tigo-eigene Gateway-Protokoll, kein Modbus.",
+        "description": "Wähle, woher die Daten kommen: vom RS485-Bus zwischen Tigo CCA und Gateway (TAP) oder von Pharos. Auf dem Bus läuft das Tigo-eigene Gateway-Protokoll, kein Modbus.",
         "data": {
           "connection_type": "Verbindungsart"
         }
@@ -17,7 +17,7 @@
       },
       "connection": {
         "title": "Verbindungsdaten",
-        "description": "Ein Netzwerk-Wandler muss die RS485-Daten unverändert durchreichen (transparenter Modus, kein Modbus-Gateway-Modus). Einstellungen: 38400 Baud, 8 Datenbits, keine Parität, 1 Stoppbit. Für Pharos gib den Host und den Port der Weboberfläche ein (8787, wenn nicht geändert).",
+        "description": "Ein Netzwerk-Wandler muss die RS485-Daten unverändert durchreichen (transparenter Modus, kein Modbus-Gateway-Modus). Einstellungen: 38400 Baud, 8 Datenbits, keine Parität, 1 Stoppbit. Für Pharos gib Host und Port ein (8787, wenn nicht geändert).",
         "data": {
           "serial_port": "Serieller Port",
           "host": "Host",
