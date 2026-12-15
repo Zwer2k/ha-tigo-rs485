@@ -1,4 +1,4 @@
-"""Client for the HTTP API of Pharos."""
+"""Client for the HTTP API."""
 
 import asyncio
 from collections import Counter
@@ -11,24 +11,24 @@ from .const import guess_string
 
 DEFAULT_PORT = 8787
 REQUEST_TIMEOUT = 10
-# Pharos only adds fields within a version of /api/v1/plant
+# Only fields are added within an API version
 API_VERSION = 1
 
 
 class PharosError(Exception):
-    """Pharos cannot be reached or sent an unexpected answer."""
+    """The API cannot be reached or sent an unexpected answer."""
 
 
 @dataclass(frozen=True)
 class PharosModule:
-    """An optimizer as reported by Pharos."""
+    """An optimizer as reported by the API."""
 
     label: str
     serial_number: str | None
-    # MPPT and string number in the Pharos inventory
+    # MPPT and string number
     group: tuple[int, int] | None
     string: str | None
-    # False while Pharos has no current report, e.g. at night
+    # False without a current report, e.g. at night
     reporting: bool
     # Same keys as the power reports read from the bus
     data: dict[str, Any]
@@ -38,13 +38,13 @@ class PharosModule:
 
 @dataclass(frozen=True)
 class PharosPlant:
-    """The installation as reported by Pharos."""
+    """The installation as reported by the API."""
 
     version: str | None
     modules: list[PharosModule]
     energy_today: float | None  # Wh
     energy_total: float | None  # Wh
-    # Changes when Pharos starts a new energy database
+    # Changes when the energy counting starts over
     energy_counter_id: str | None
 
 
@@ -58,7 +58,7 @@ def _number(value: Any) -> float | None:
 def _string_names(modules: list[dict[str, Any]]) -> dict[tuple[int, int], str]:
     """Return the names of the strings, keyed by MPPT and string number.
 
-    Pharos numbers its strings. Where all labels of a string share a name
+    The strings are numbered. Where all labels of a string share a name
     that no other string uses, e.g. A for A1 to A8, that name is taken, as
     it is the one suggested when the bus is read directly.
     """
@@ -85,7 +85,7 @@ def parse_plant(payload: Any, status: Any = None) -> PharosPlant:
         or payload.get("api_version") != API_VERSION
         or not isinstance(payload.get("modules"), list)
     ):
-        raise PharosError("Unexpected answer, is this Pharos 0.2 or newer?")
+        raise PharosError("Unexpected answer")
     raw_modules = [
         module
         for module in payload["modules"]
@@ -164,7 +164,7 @@ async def async_fetch_plant(
     """Return the current values of all optimizers."""
     base = f"http://{host}:{port}"
     payload = await _async_get(session, f"{base}/api/v1/plant?lang=en")
-    # The PWM is only part of /api/status, whose layout Pharos may change
+    # The PWM is only part of /api/status, whose layout is not fixed
     try:
         status = await _async_get(session, f"{base}/api/status")
     except PharosError:

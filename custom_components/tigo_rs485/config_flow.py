@@ -76,8 +76,8 @@ async def _async_test_connection(
 ) -> None:
     """Open the TCP connection or serial port briefly, raise OSError if it fails.
 
-    No data is awaited, as the optimizers do not report at night. Pharos
-    is asked for its optimizers and raises PharosError.
+    No data is awaited, as the optimizers do not report at night. The HTTP
+    API is asked for its optimizers.
     """
     if connection_type == CONNECTION_PHAROS:
         await async_fetch_plant(
@@ -255,7 +255,7 @@ def _switch_options(options: dict[str, Any], old: str, new: str) -> dict[str, An
     """Return the options after a change of the connection type.
 
     The labels of the bus are keyed by serial number or node ID, those of
-    Pharos by label. Those of the bus are kept while Pharos is used, so they
+    the API by label. Those of the bus are kept while the API is used, so they
     are back when switching back.
     """
     if (old == CONNECTION_PHAROS) == (new == CONNECTION_PHAROS):
@@ -373,7 +373,7 @@ class TigoRS485OptionsFlow(config_entries.OptionsFlow):
         )
 
     async def async_step_pharos(self, user_input=None):
-        """Show the request interval, labels and strings come from Pharos."""
+        """Show the request interval, labels and strings come from the API."""
         if user_input is not None:
             return self.async_create_entry(
                 data={

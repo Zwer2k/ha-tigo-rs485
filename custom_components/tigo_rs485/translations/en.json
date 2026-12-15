@@ -52,7 +52,7 @@
           "scan_interval": "Request interval"
         },
         "data_description": {
-          "scan_interval": "How often Home Assistant asks Pharos for the values. The optimizers report to Pharos once a minute."
+          "scan_interval": "How often Home Assistant asks Pharos for the values."
         }
       },
       "strings": {

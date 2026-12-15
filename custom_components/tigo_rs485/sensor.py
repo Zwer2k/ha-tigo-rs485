@@ -885,15 +885,15 @@ class TigoCoordinator(DataUpdateCoordinator):
         await self._store.async_save(self._data_to_store())
 
 
-_NO_COUNTER = "-"  # No counter ID read from Pharos yet
+_NO_COUNTER = "-"  # No counter ID read from the API yet
 
 
 class PharosCoordinator(TigoCoordinator):
-    """Poll the optimizer values from Pharos.
+    """Poll the optimizer values from the API.
 
-    Labels, strings and energy are taken from Pharos. The labels are used
+    Labels, strings and energy are taken from the API. The labels are used
     as node IDs and saved in the options, so the entities are also created
-    while Pharos cannot be reached.
+    while the API cannot be reached.
     """
 
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
@@ -906,16 +906,16 @@ class PharosCoordinator(TigoCoordinator):
         self._stats: Counter[str] = Counter()
         self._known_labels = set(self.labels.values())
         self._serial_numbers: dict[str, str] = {}
-        self._warned = False  # Log only once until Pharos answers again
-        # Energy counter of Pharos the offsets belong to, missing until the
+        self._warned = False  # Log only once until the API answers again
+        # Energy counter of the API the offsets belong to, missing until the
         # first answer, so the energy shown so far is continued
         self._counter_id: str | None = _NO_COUNTER
-        # Wh added to the energy of Pharos, by "today"/"total" and energy key
+        # Wh added to the energy of the API, by "today"/"total" and energy key
         self._offsets: dict[str, dict[str, float]] = {"today": {}, "total": {}}
 
     @property
     def name_of_host(self) -> str:
-        """Return host and port of Pharos."""
+        """Return host and port of the API."""
         return f"{self.entry.data[CONF_HOST]}:{self.entry.data[CONF_PORT]}"
 
     @property
@@ -924,7 +924,7 @@ class PharosCoordinator(TigoCoordinator):
         return self._stats
 
     def serial_number(self, node_id: str) -> str | None:
-        """Return the serial number Pharos knows for the optimizer."""
+        """Return the serial number the API knows for the optimizer."""
         return self._serial_numbers.get(node_id)
 
     def label_for(self, node_id: str) -> str | None:
@@ -932,7 +932,7 @@ class PharosCoordinator(TigoCoordinator):
         return node_id if node_id in self._known_labels else None
 
     async def _async_update_data(self) -> dict[Any, dict[str, Any]]:
-        """Fetch the current values from Pharos."""
+        """Fetch the current values from the API."""
         try:
             plant = await async_fetch_plant(
                 async_get_clientsession(self.hass),
@@ -959,7 +959,7 @@ class PharosCoordinator(TigoCoordinator):
     def _strings(self, plant: PharosPlant) -> dict[str, str]:
         """Return the string of each optimizer.
 
-        A string of Pharos keeps the name its optimizers already have, also
+        A string of the API keeps the name its optimizers already have, also
         when they were assigned while the bus was read, so the entities and
         statistics of the string stay the same.
         """
@@ -986,7 +986,7 @@ class PharosCoordinator(TigoCoordinator):
     def _update_inventory(self, plant: PharosPlant) -> bool:
         """Save changed labels and strings, return if the entry is reloaded."""
         labels = {module.label: module.label for module in plant.modules}
-        # Without any module Pharos has most likely not loaded its inventory
+        # An answer without any module is most likely incomplete
         if not labels:
             return False
         strings = self._strings(plant)
@@ -1020,7 +1020,7 @@ class PharosCoordinator(TigoCoordinator):
         if self._energy_date != _today():
             self._reset_energy_today()
         if plant.energy_counter_id != self._counter_id:
-            # New energy database in Pharos, or energy counted before
+            # Energy counting started over, or energy counted before
             self._counter_id = plant.energy_counter_id
             self._offsets = {"today": {}, "total": {}}
         for energy, offsets, attribute, installation in (
@@ -1039,8 +1039,8 @@ class PharosCoordinator(TigoCoordinator):
             if installation is not None:
                 values[INSTALLATION] = installation
             for key, value in values.items():
-                # Pharos counts from its own start, so the energy shown so
-                # far is continued instead of jumping back
+                # The energy shown so far is continued instead of jumping
+                # back to the counter read now
                 if key not in offsets:
                     offsets[key] = max(0.0, energy.get(key, 0) - value)
                 value += offsets[key]
@@ -1068,7 +1068,7 @@ class PharosCoordinator(TigoCoordinator):
         }
 
     async def async_start(self) -> None:
-        """Load the energy last read from Pharos."""
+        """Load the energy last read from the API."""
         stored = (await self._async_load_store()).get("pharos", {})
         if "counter_id" in stored:
             self._counter_id = stored["counter_id"]
@@ -1221,7 +1221,7 @@ async def async_setup_entry(
     entry.async_on_unload(coordinator.async_add_listener(_log_unlabeled_optimizers))
     entry.async_on_unload(coordinator.async_stop)
     if pharos:
-        # Not awaited, so a Pharos that does not answer does not delay the start
+        # Not awaited, so an API that does not answer does not delay the start
         entry.async_create_background_task(
             hass, coordinator.async_refresh(), f"{DOMAIN} first request"
         )

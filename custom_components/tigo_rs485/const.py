@@ -14,14 +14,13 @@ DEFAULT_UPDATE_INTERVAL = 0
 UPDATE_INTERVALS = (0, 10, 30, 60, 120, 300, 600)
 
 CONNECTION_SERIAL = "serial"
-# Connection type that polls Pharos instead of reading the bus
+# Connection type that polls the HTTP API instead of reading the bus
 CONNECTION_PHAROS = "pharos"
-# Options: labels and strings of the bus, kept while Pharos is used
+# Options: labels and strings of the bus, kept while the API is used
 CONF_BUS_LABELS = "bus_labels"
 CONF_BUS_STRINGS = "bus_strings"
 
-# Options: seconds between two requests to Pharos, whose optimizer values
-# change once a minute
+# Options: seconds between two requests to the API
 CONF_SCAN_INTERVAL = "scan_interval"
 DEFAULT_SCAN_INTERVAL = 30
 SCAN_INTERVALS = (10, 30, 60, 120, 300)

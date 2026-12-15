@@ -52,7 +52,7 @@
           "scan_interval": "Abfrageintervall"
         },
         "data_description": {
-          "scan_interval": "Wie oft Home Assistant die Werte bei Pharos abfragt. Die Optimierer melden sich bei Pharos einmal pro Minute."
+          "scan_interval": "Wie oft Home Assistant die Werte bei Pharos abfragt."
         }
       },
       "strings": {
